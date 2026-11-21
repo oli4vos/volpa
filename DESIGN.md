@@ -9,7 +9,7 @@ Volpa is de praktijk van Arnoud Vos voor financieel scheidingsadvies. De site he
 **Eerste taak:** binnen één scherm begrijpen wat Arnoud doet en de kennismaking kunnen plannen.  
 **Tweede taak:** diensten, prijs, werkwijze en persoon kunnen toetsen voordat iemand contact opneemt.
 
-De site houdt twee selecteerbare stijlen: `assets/css/main.css` (**Huidige stijl**) en `assets/css/main9.css` (**Atelier**). De inhoud, semantiek en interactie zijn gedeeld. `assets/js/theme-init.js` kiest de stylesheet vóór de pagina zichtbaar wordt; `assets/js/main.js` toont de publieke schakelaar. Alternatieve debugstijlen blijven buiten de gewone schakelaar. GitHub Pages blijft statisch en relatieve paden blijven geldig onder `/volpa/`.
+De site houdt twee selecteerbare stijlen: `assets/css/main9.css` (**Atelier**) is de productiestandaard op het volledige hoofddomein `/volpa/`; `assets/css/main.css` (**Klassiek**) blijft als bewuste keuze beschikbaar. De inhoud, semantiek en interactie zijn gedeeld. `assets/js/theme-init.js` kiest de stylesheet vóór de pagina zichtbaar wordt; `assets/js/main.js` toont de publieke schakelaar. `?theme=main9` is dus niet meer nodig. Alternatieve debugstijlen blijven buiten de gewone schakelaar. GitHub Pages blijft statisch en relatieve paden blijven geldig onder `/volpa/`.
 
 ## Typografie en vorm
 - Lopende tekst in Geist of een vergelijkbare goed leesbare sans. Kies kopgroottes naar inhoud, niet voor maximale impact. De grote kop op mobiel moet zonder afgebroken woorden leesbaar blijven.

@@ -13,11 +13,11 @@ let blogPostsPromise = null;
 function initStyleSwitcher() {
   const availableStyles = Array.isArray(window.VOLPA_THEME_STYLES) && window.VOLPA_THEME_STYLES.length
     ? window.VOLPA_THEME_STYLES
-    : [{ id: "main", name: "Huidige stijl", href: "assets/css/main.css" }];
+    : [{ id: "main9", name: "Atelier", href: "assets/css/main9.css" }];
   const styles = window.VOLPA_THEME_DEBUG
     ? availableStyles
     : availableStyles.filter((style) => style.id === "main" || style.id === "main9");
-  const storageKey = window.VOLPA_THEME_STORAGE_KEY || "volpa-active-style";
+  const storageKey = window.VOLPA_THEME_STORAGE_KEY || "volpa-active-style-v2";
   const link = ensureStyleLink(styles);
 
   if (!link || styles.length < 2 || document.querySelector("[data-style-switcher]")) {

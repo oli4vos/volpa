@@ -15,7 +15,7 @@
   favicon.href = faviconUrl.href;
 
   const styles = [
-    { id: "main", name: "Huidige stijl", href: new URL("main.css?v=20261120h", cssBaseUrl).href },
+    { id: "main", name: "Klassiek", href: new URL("main.css?v=20261120i", cssBaseUrl).href },
     { id: "main_small", name: "Basis rustig", href: new URL("main_small.css", cssBaseUrl).href },
     { id: "main2", name: "Alternatief", href: new URL("main2.css", cssBaseUrl).href },
     { id: "main3", name: "Design 3", href: new URL("main3.css", cssBaseUrl).href },
@@ -24,9 +24,10 @@
     { id: "main6", name: "Design 6", href: new URL("main6.css", cssBaseUrl).href },
     { id: "main7", name: "Design 7", href: new URL("main7.css", cssBaseUrl).href },
     { id: "main8", name: "Design 8", href: new URL("main8.css", cssBaseUrl).href },
-    { id: "main9", name: "Atelier", href: new URL("main9.css?v=20261120h", cssBaseUrl).href }
+    { id: "main9", name: "Atelier", href: new URL("main9.css?v=20261120i", cssBaseUrl).href }
   ];
-  const storageKey = "volpa-active-style";
+  const defaultStyleId = "main9";
+  const storageKey = "volpa-active-style-v2";
   const debugQueryKeys = ["themepanel", "themePanel", "themedebug", "themeDebug", "debugtheme", "debugTheme"];
 
   window.VOLPA_THEME_STYLES = styles;
@@ -38,7 +39,7 @@
   const isThemeDebug = debugQueryKeys.some((key) => params.get(key) === "1");
   window.VOLPA_THEME_DEBUG = isThemeDebug;
 
-  let activeId = styles[0].id;
+  let activeId = defaultStyleId;
   try {
     const savedId = window.localStorage.getItem(storageKey);
     if (savedId === "main" || savedId === "main9" || (isThemeDebug && styleMap[savedId])) {
@@ -60,7 +61,7 @@
   }
 
   if (!styleMap[activeId]) {
-    activeId = styles[0].id;
+    activeId = defaultStyleId;
   }
 
   const link = document.createElement("link");
