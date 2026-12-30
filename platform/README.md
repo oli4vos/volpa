@@ -10,6 +10,9 @@ Statisch, zonder build en zonder afhankelijkheden. Openen: `python3 -m http.serv
 |---|---|
 | `js/model.js` | Vorm van een dossier, onderwerpen met modelteksten, stukkenlijst, voorbeelddossier |
 | `js/reken.js` | Alimentatienormen, indexering, duur, verdeling. Elk jaar bijwerken: `NORMEN` en `INDEXERING` |
+| `js/praktijk.js` | Eigen teksten, sjablonen, huisstijl, vaste taken en invulvelden |
+| `js/automaat.js` | Taken per fase, documenten die het dossier volgen, herinnering voor stukken, werkvoorraad |
+| `js/aanvullen.js` | Gegevens uit een intake, mail of notitie halen en toetsen |
 | `js/regels.js` | Vaste controle, termijnen, volgende stap |
 | `js/documenten.js` | Documenten, Word-export, inlezen van pdf en Word |
 | `js/ai.js` | Afschermen van persoonsgegevens, opdrachten, toetsen van antwoorden |
@@ -25,8 +28,15 @@ Statisch, zonder build en zonder afhankelijkheden. Openen: `python3 -m http.serv
 ## Nog niet geschikt voor echte dossiers
 
 - Er is geen eigen server met inloggen, versleuteling, logboek en verwerkersovereenkomst.
-- Afschermen vervangt namen, adressen en nummers die in het dossier staan. Vrije tekst kan nog herleidbaar zijn.
+- Afschermen vervangt namen, adressen en nummers die in het dossier staan. Bij het invullen uit een stuk gaan nieuwe namen en adressen leesbaar naar de assistent. Vrije tekst kan nog herleidbaar zijn.
 - Modelteksten en rekenregels zijn niet door een jurist gecontroleerd.
 - De normen zijn die van 2026. De kinderalimentatie is een indicatie: zonder bijzondere lasten, kindgebonden budget en samengestelde gezinnen.
 
 Lettertypen: Geist en Newsreader, SIL Open Font License, zie `fonts/LICENSE`.
+
+## Automatisering
+
+- Vaste taken komen één keer per dossier, zodra de fase is bereikt. Wie een taak verwijdert, krijgt hem niet terug.
+- Een document volgt het dossier tot iemand de tekst wijzigt of het document definitief maakt.
+- De assistent schrijft nooit zelf in het dossier bij het inlezen van een stuk. De gebruiker vinkt aan wat klopt; overschrijvingen en citaten die niet in het stuk staan, staan uit.
+- Verzenden gebeurt niet vanuit het platform.

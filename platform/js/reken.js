@@ -86,6 +86,7 @@ export function vandaag() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+export const plusDagen = (datum, n) => { const [j, m, t] = datum.split('-').map(Number); return new Date(Date.UTC(j, m - 1, t + n)).toISOString().slice(0, 10); };
 export function plusMaanden(datum, maanden) {
   const [j, m, d] = delen(datum);
   const laatste = new Date(Date.UTC(j, m - 1 + maanden + 1, 0)).getUTCDate();

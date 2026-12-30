@@ -3,6 +3,7 @@ import { BRONNEN } from './bronnen.js';
 import { euro, datumNL, leeftijd, verdeling, vandaag } from './reken.js';
 import { relevante, nodigeStukken, minderjarig, VORMEN, FASEN, SOORTEN, STATUS, berekenKinderen, berekenDuur, voornaam, fase } from './model.js';
 import { controleer } from './regels.js';
+import { praktijk, standaardtekst } from './praktijk.js';
 
 export const SYSTEEM = `Je ondersteunt een Nederlandse scheidingsprofessional (mediator, advocaat of financieel adviseur). De professional beslist en controleert; jij bereidt voor.
 
@@ -90,7 +91,7 @@ Antwoord met alleen JSON in deze vorm:
 Schrijf de afspraak over "${o.naam}" voor het ${o.deel === 'plan' ? 'ouderschapsplan' : 'convenant'}.
 Huidige tekst: ${d.afspraken[o.id]?.tekst || 'geen'}
 Notitie: ${d.afspraken[o.id]?.notitie || 'geen'}
-${wens ? `Wens van de professional: ${wens}` : ''}
+${praktijk.teksten[o.id]?.trim() ? `Standaardtekst van deze praktijk; volg opbouw en woordkeus daarvan: ${standaardtekst(d, o)}\n` : ''}${wens ? `Wens van de professional: ${wens}` : ''}
 Maak de afspraak concreet en uitvoerbaar: wie doet wat, wanneer, welk bedrag, en wat als het niet lukt. Geef alleen de tekst van de afspraak, zonder kop, opmaak, bronverwijzing of toelichting.`,
   document: (d, wens) => `${kader(d)}
 

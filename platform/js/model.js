@@ -1,5 +1,6 @@
 // Vorm van een dossier, onderwerpen, stukken en voorbeelddossier.
 import { euro, datumNL, leeftijd, kinderalimentatie, verdeling, duurPartneralimentatie, vandaag } from './reken.js';
+import { extraStukken } from './praktijk.js';
 
 export const nieuwId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('') + Date.now().toString(36);
 export const VORMEN = {
@@ -23,7 +24,7 @@ export function nieuwDossier(naamA = '', naamB = '') {
     kinderen: [], vermogen: [],
     kosten: { nbgi: '', betaler: '', zorgdagen: '2', bedrag: '' },
     partner: { betaler: '', bedrag: '', eind: '', nietWijziging: false },
-    afspraken: {}, stukken: {}, taken: [], uurtarief: '', documenten: [], bevindingen: [], vragen: [],
+    afspraken: {}, stukken: {}, eigenStukken: [], automatisch: {}, taken: [], uurtarief: '', documenten: [], bevindingen: [], vragen: [],
   };
 }
 
@@ -107,14 +108,17 @@ export const STUKKEN = [
   { id: 'jaarstukken', naam: 'Jaarrekeningen onderneming, laatste drie jaar', als: (d) => d.vermogen.some((v) => v.soort === 'onderneming') },
   { id: 'schulden', naam: 'Overzicht leningen en schulden', als: (d) => d.vermogen.some((v) => v.soort === 'schuld') },
 ];
-export const nodigeStukken = (d) => STUKKEN.filter((s) => !s.als || s.als(d)).map((s) => ({ ...s, naam: typeof s.naam === 'function' ? s.naam(d) : s.naam, ...(d.stukken[s.id] || {}) }));
+const sleutel = (t) => 'x-' + t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+export const nodigeStukken = (d) => [...STUKKEN, ...[...new Set([...extraStukken(), ...(d.eigenStukken || [])])].map((naam) => ({ id: sleutel(naam), naam, eigen: d.eigenStukken?.includes(naam) }))].filter((s) => !s.als || s.als(d)).map((s) => ({ ...s, naam: typeof s.naam === 'function' ? s.naam(d) : s.naam, ...(d.stukken[s.id] || {}) }));
 
 /** De fase volgt uit het dossier zelf; niemand hoeft die bij te houden. */
 export function fase(d) {
   const r = d.relatie;
   if (r.inschrijving) return 5;
   if (r.verzoek || r.beschikking) return 4;
-  if (d.documenten.some((x) => x.soort === 'convenant' || x.soort === 'plan')) return 3;
+  const stukken = d.documenten.filter((x) => x.soort === 'convenant' || x.soort === 'plan');
+  // Een concept mag vroeg klaarstaan. Afronden begint pas als alles akkoord is of een document definitief is.
+  if (stukken.some((x) => x.vast) || (stukken.length && relevante(d).every((o) => d.afspraken[o.id]?.status === 'akkoord'))) return 3;
   if (Object.values(d.afspraken).some((a) => a.status && a.status !== 'open')) return 2;
   return d.vermogen.length || Object.keys(d.stukken).length ? 1 : 0;
 }
