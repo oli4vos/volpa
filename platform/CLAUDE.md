@@ -10,6 +10,7 @@ Een heel makkelijk en intuïtief programma, afgestemd op scheidingsprofessionals
 
 - Schermtekst in gewoon Nederlands, kort, zonder vakjargon waar dat kan. Vormgeving volgt `../DESIGN.md`.
 - Geen frameworks, build of backend zonder expliciete opdracht.
+- De Volpa-website in de hoofdmap blijft bestaan naast het platform. Wijzig, verplaats of verwijder voor platformwerk niets buiten `platform/`. Terugzetten: `../WEBSITE-TERUGZETTEN.md`.
 - De assistent stelt voor, de professional kiest. Rekenen en controleren gebeurt in vaste code, niet met AI.
 - Persoonsgegevens gaan eerst door `afschermer` in `js/ai.js`. Bronnen komen alleen uit `js/bronnen.js`.
 - Alleen verzonnen gegevens in voorbeelden en tests. Deze repository is openbaar.
