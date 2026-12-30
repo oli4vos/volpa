@@ -1,11 +1,12 @@
 // Schermen en bediening.
 import { start, Fout } from './opslag.js';
 import { BRONNEN } from './bronnen.js';
-import { ONDERWERPEN, VORMEN, SOORTEN, STATUS, FASEN, fase, nieuwDossier, normaliseer, nieuwId, voorbeeld, dossiernaam, voornaam, relevante, nodigeStukken, minderjarig, gehuwd, berekenKinderen, berekenDuur } from './model.js';
+import { ONDERWERPEN, VORMEN, SOORTEN, STATUS, FASEN, fase, nieuwDossier, normaliseer, nieuwId, voorbeeld, dossiernaam, voornaam, relevante, nodigeStukken, minderjarig, gehuwd, berekenKinderen, berekenDuur, komende, laatsteGesprek, gesprekstekst } from './model.js';
+import { BERICHTEN, isVastBericht, isBericht, berichttekst, maillink, alsMail, adressen, zonderMail, agendabestand } from './berichten.js';
 import { praktijk, zetPraktijk, nieuwePraktijk, standaardtekst, beginTekst, eigenTeksten, vul, INVULVELDEN, OPGEBOUWD } from './praktijk.js';
-import { automatiseer, nieuwDocument, zetKlaar, vulAfspraken, stukkenVerstuurd, werkvoorraad, wanneer, onaangeroerd, afdruk } from './automaat.js';
+import { automatiseer, nieuwDocument, zetKlaar, vulAfspraken, werkvoorraad, wanneer, onaangeroerd, afdruk, maaktVan, klaargezet, pakOp, werkBijlagenBij, STUKKENMAIL, verstuurd, planGesprek, schrapGesprek } from './automaat.js';
 import { opdrachtAanvullen, toetsVoorstellen, neemOver } from './aanvullen.js';
-import { euro, datumNL, verdeling, indexeer, INDEXERING, vandaag, leeftijd } from './reken.js';
+import { euro, datumNL, verdeling, indexeer, INDEXERING, vandaag, leeftijd, dagenTussen } from './reken.js';
 import { controleer, termijnen, voortgang, volgendeStap, isVerouderd } from './regels.js';
 import { SOORTEN_DOC, docnaam, maakDocument, naarWord, leesBestand, GAT } from './documenten.js';
 import { afschermer, opdracht, toetsBevindingen, samenvatting } from './ai.js';
@@ -15,7 +16,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const TABS = { overzicht: 'Overzicht', gegevens: 'Gegevens', stukken: 'Stukken', geld: 'Geld', afspraken: 'Afspraken', documenten: 'Documenten' };
 
 let env, dossiers = [], d = null, tab = 'overzicht';
-const scherm = { onderwerp: null, doc: null, zoek: '', bezig: null, terug: null, praat: false, zeker: null, stuk: { naam: '', tekst: '' }, fout: null, inv: { naam: '', tekst: '' }, voorstellen: null, praktijk: false, ptekst: null, sjab: null };
+const scherm = { onderwerp: null, doc: null, zoek: '', bezig: null, terug: null, praat: false, zeker: null, stuk: { naam: '', tekst: '' }, fout: null, inv: { naam: '', tekst: '' }, voorstellen: null, praktijk: false, ptekst: null, sjab: null, pbericht: null, plan: null, zend: null };
 
 // ---------- opslaan ----------
 const wachtrij = new Map(); let bezigMetOpslaan = false, timer;
@@ -64,14 +65,29 @@ const wie = () => ({ '': 'Nog kiezen', 0: voornaam(d, 0), 1: voornaam(d, 1) });
 const bronlink = (k) => (BRONNEN[k] ? `<a href="${BRONNEN[k].url}" target="_blank" rel="noopener">${esc(BRONNEN[k].naam)}</a>` : '');
 const fout = () => (scherm.fout ? `<p class="melding mis" role="alert">${esc(scherm.fout)}</p>` : '');
 const wachten = (sleutel, tekst) => (scherm.bezig?.sleutel === sleutel ? `<p class="melding bezig" role="status"><span class="stip"></span>${tekst} ${knop('Stop', 'stop', { soort: 'tekst' })}</p>` : '');
-const zekerknop = (tekst, doe, data) => (scherm.zeker === doe + (data.id || '') ? knop('Zeker weten? Klik om te verwijderen', doe, { soort: 'gevaar', data }) : knop(tekst, 'vraagzeker', { soort: 'tekst', data: { ...data, na: doe } }));
+const zekerknop = (tekst, doe, data, vraag = 'Zeker weten? Klik om te verwijderen') => (scherm.zeker === doe + (data.id || '') ? knop(vraag, doe, { soort: 'gevaar', data }) : knop(tekst, 'vraagzeker', { soort: 'tekst', data: { ...data, na: doe } }));
+
+// ---------- taken en gesprekken ----------
+/** Knop die het werk achter een taak klaarzet. */
+function taakknop(x, t) {
+  const m = t.klaar ? '' : maaktVan(t); if (!m) return '';
+  const n = m === 'gesprek' ? 'Plan gesprek' : klaargezet(x, t) ? 'Openen' : 'Zet klaar';
+  return `<button type="button" class="knop klein" id="doe-${t.id}" data-doe="pakop" data-id="${t.id}" data-dossier="${x.id}" aria-label="${n}: ${esc(t.tekst)}">${n}</button>`;
+}
+function gesprekSectie() {
+  const l = komende(d), g = l.find((x) => x.id === scherm.plan), vorige = d.gesprekken.at(-1);
+  const rij = l.filter((x) => x !== g).map((x) => `<li><span><b>${esc(gesprekstekst(x))}</b>${x.plaats ? `<small>${esc(x.plaats)}</small>` : ''}</span><span class="acties">${env.download ? knop('Zet in agenda', 'agenda', { soort: 'klein', data: { id: x.id } }) : ''}${knop('Verzetten', 'verzet', { soort: 'tekst', data: { id: x.id } })}${zekerknop('Schrappen', 'schrap', { id: x.id }, 'Zeker weten? Klik om te schrappen')}</span></li>`).join('');
+  const open = scherm.plan !== null || !l.length;
+  return `<section><h2>Gesprekken</h2>${rij ? `<ul class="gesprekken">${rij}</ul>` : ''}
+  ${open ? `<form class="rij" id="plangesprek"><div class="veld kort"><label for="g-datum">Datum</label><input id="g-datum" type="date" min="${vandaag()}" value="${g?.datum || ''}" required></div><div class="veld krap"><label for="g-tijd">Tijd</label><input id="g-tijd" type="time" value="${g?.tijd || ''}" required></div><div class="veld"><label for="g-plaats">Waar</label><input id="g-plaats" autocomplete="off" value="${esc(g ? g.plaats : vorige?.plaats ?? praktijk.adres)}" placeholder="Adres of online"></div><button class="knop">${g ? 'Gesprek verzetten' : 'Gesprek plannen'}</button>${l.length ? knop('Annuleren', 'planweg', { soort: 'tekst' }) : ''}</form><p class="stil klein">De uitnodiging met agenda staat daarna meteen klaar.${praktijk.werkwijze.some((s) => s.maakt === 'verslagmail') ? ' Na het gesprek volgt het verslag.' : ''}</p>` : knop('Nog een gesprek plannen', 'planbij', { soort: 'tekst' })}</section>`;
+}
 
 // ---------- schermen ----------
 function lijstScherm() {
   const z = scherm.zoek.toLowerCase(), l = dossiers.filter((x) => dossiernaam(x).toLowerCase().includes(z)).sort((a, b) => (b.gewijzigd || '').localeCompare(a.gewijzigd || ''));
   const w = werkvoorraad(dossiers), meer = scherm.alles ? w : w.slice(0, 6);
   return `<div class="smal"><header class="kop"><h1>Dossiers</h1></header>
-  ${w.length ? `<section class="vandaag"><h2>Deze week</h2><ul class="taken">${meer.map((x) => `<li>${x.taak ? `<label><input type="checkbox" data-doe="taak" data-id="${x.taak}" data-dossier="${x.d.id}"><span>${esc(x.tekst)}</span></label>` : `<span class="termijn">${esc(x.tekst)}</span>`}<a href="#${x.d.id}-overzicht">${esc(x.wie)}</a><small${x.dagen < 0 ? ' class="mis"' : ''}>${wanneer(x.dagen, x.datum)}</small></li>`).join('')}</ul>${w.length > meer.length ? knop(`Toon alle ${w.length}`, 'alles', { soort: 'tekst' }) : ''}</section>` : ''}
+  ${w.length ? `<section class="vandaag"><h2>Deze week</h2><ul class="taken">${meer.map((x) => `<li>${x.taak ? `<label><input type="checkbox" data-doe="taak" data-id="${x.taak}" data-dossier="${x.d.id}"><span>${esc(x.tekst)}</span></label>` : `<span class="termijn">${esc(x.tekst)}</span>`}${x.taak ? taakknop(x.d, x.d.taken.find((t) => t.id === x.taak)) : ''}<a href="#${x.d.id}-overzicht">${esc(x.wie)}</a><small${x.dagen < 0 ? ' class="mis"' : ''}>${wanneer(x.dagen, x.datum)}</small></li>`).join('')}</ul>${w.length > meer.length ? knop(`Toon alle ${w.length}`, 'alles', { soort: 'tekst' }) : ''}</section>` : ''}
   <form class="nieuw" id="nieuw"><h2>Nieuw dossier</h2><div class="rij"><div class="veld"><label for="n-a">Eerste partner</label><input id="n-a" autocomplete="off" placeholder="Voor- en achternaam" required></div><div class="veld"><label for="n-b">Tweede partner</label><input id="n-b" autocomplete="off" placeholder="Voor- en achternaam" required></div><button class="knop hoofd">Dossier starten</button></div></form>
   ${dossiers.length > 5 ? `<div class="veld zoek"><label for="zoek">Zoek op naam</label><input id="zoek" type="search" value="${esc(scherm.zoek)}"></div>` : ''}
   <ul class="dossiers" id="dossierlijst">${dossierRijen(l)}</ul></div>`;
@@ -111,16 +127,19 @@ const SCHERM = {
   overzicht() {
     const s = volgendeStap(d), b = controleer(d), groep = (e) => [...d.bevindingen.filter((x) => x.ernst === e).map((x) => bevinding(x, true)), ...b.filter((x) => x.ernst === e).map((x) => bevinding(x))];
     const f = groep('fout'), l = groep('letop'), i = groep('info'), t = termijnen(d);
+    const rij = (x) => `<li><label><input type="checkbox" data-doe="taak" data-id="${x.id}"${x.klaar ? ' checked' : ''}><span>${esc(x.tekst)}${x.datum ? `<small${!x.klaar && x.datum < vandaag() ? ' class="mis"' : ''}>${wanneer(dagenTussen(vandaag(), x.datum), x.datum)}</small>` : ''}</span></label>${taakknop(d, x)}<button type="button" class="kruis" data-doe="taakweg" data-id="${x.id}" aria-label="Taak verwijderen: ${esc(x.tekst)}">×</button></li>`;
+    const op = d.taken.filter((x) => !x.klaar).sort((x, y) => (x.datum || '9999').localeCompare(y.datum || '9999')), af = d.taken.filter((x) => x.klaar);
+    const taken = `<section><h2>Mijn taken</h2>${op.length ? `<ul class="taken">${op.map(rij).join('')}</ul>` : '<p class="goed">Alles is gedaan.</p>'}${af.length ? `<details class="meer"${scherm.gedaan ? ' open' : ''}><summary data-doe="gedaan">${af.length} afgerond</summary><ul class="taken">${af.map(rij).join('')}</ul></details>` : ''}
+    <form class="rij" id="taak"><div class="veld"><label for="t-tekst">Nieuwe taak</label><input id="t-tekst" autocomplete="off" required></div><div class="veld kort"><label for="t-datum">Datum</label><input id="t-datum" type="date"></div><button class="knop">Toevoegen</button></form></section>`;
     return `<section class="volgende"><p>Volgende stap</p><h2>${esc(s.titel)}</h2><p>${esc(s.uitleg)}</p>${s.naar === 'overzicht' ? '' : knop(s.knop, 'ganaar', { soort: 'hoofd', data: { naar: s.naar, onderwerp: s.onderwerp || '' } })}</section>
+    ${taken}${gesprekSectie()}
     ${env.ai ? aanvulSectie() : ''}
     <section><div class="tussenkop"><h2>Controle</h2>${env.ai ? knop('Laat de assistent meelezen', 'aicheck', { uit: !!scherm.bezig, id: 'aicheck' }) : ''}</div>
     ${wachten('check', 'De assistent leest het dossier. Dit duurt meestal een halve minuut tot twee minuten.')}${scherm.invFout ? '' : fout()}
     ${scherm.klaar ? `<p class="melding" role="status">${esc(scherm.klaar)}</p>` : ''}
     ${f.length ? `<h3>Eerst oplossen <span>${f.length}</span></h3><ul class="punten">${f.join('')}</ul>` : '<p class="goed">Niets dat je eerst moet oplossen.</p>'}
     ${l.length + i.length ? `<details class="meer"${f.length && !scherm.klaar ? '' : ' open'}><summary>Nog ${l.length + i.length} ${l.length + i.length === 1 ? 'punt' : 'punten'} om te beoordelen</summary><ul class="punten">${l.join('')}${i.join('')}</ul></details>` : ''}</section>
-    ${t.length ? `<section><h2>Termijnen</h2><ul class="termijnen">${t.map((x) => `<li${x.dagen < 14 ? ' class="mis"' : ''}><strong>${datumNL(x.datum)}</strong><span>${esc(x.naam)}<small>${esc(x.uitleg)}</small></span></li>`).join('')}</ul></section>` : ''}
-    <section><h2>Mijn taken</h2><ul class="taken">${[...d.taken].sort((x, y) => !!x.klaar - !!y.klaar || (x.datum || '9999').localeCompare(y.datum || '9999')).map((x) => `<li><label><input type="checkbox" data-doe="taak" data-id="${x.id}"${x.klaar ? ' checked' : ''}><span>${esc(x.tekst)}${x.auto ? '<em class="label">Automatisch</em>' : ''}</span>${x.datum ? `<small>${datumNL(x.datum)}</small>` : ''}</label><button type="button" class="kruis" data-doe="taakweg" data-id="${x.id}" aria-label="Taak verwijderen: ${esc(x.tekst)}">×</button></li>`).join('')}</ul>
-    <form class="rij" id="taak"><div class="veld"><label for="t-tekst">Nieuwe taak</label><input id="t-tekst" autocomplete="off" required></div><div class="veld kort"><label for="t-datum">Datum</label><input id="t-datum" type="date"></div><button class="knop">Toevoegen</button></form></section>`;
+    ${t.length ? `<section><h2>Termijnen</h2><ul class="termijnen">${t.map((x) => `<li${x.dagen < 14 ? ' class="mis"' : ''}><strong>${datumNL(x.datum)}</strong><span>${esc(x.naam)}<small>${esc(x.uitleg)}</small></span></li>`).join('')}</ul></section>` : ''}`;
   },
 
   gegevens() {
@@ -165,9 +184,11 @@ const SCHERM = {
     const mist = ['overeenkomst', ...(minderjarig(d).length ? ['plan'] : []), 'convenant', 'overzicht'].filter((s) => !d.documenten.some((x) => x.soort === s)).length, sj = praktijk.sjablonen.filter((s) => s.tekst.trim());
     const kan = Object.keys(SOORTEN_DOC).filter((s) => s !== 'plan' || minderjarig(d).length), st = scherm.stuk;
     const res = [...new Set(d.bevindingen.map((b) => b.stuk).filter(Boolean))];
-    return `${d.documenten.length ? `<section><h2>Gemaakt</h2><ul class="docs">${d.documenten.map((x) => { const g = x.tekst.split(GAT).length - 1; return `<li><button type="button" data-doe="opendoc" data-id="${x.id}"><span>${esc(x.titel)}</span><small>${datumNL(x.gewijzigd)}${g ? `, nog ${g} in te vullen` : ', compleet ingevuld'}${x.vast ? ', definitief' : ''}</small></button></li>`; }).join('')}</ul></section>` : ''}
+    const rijen = (l) => `<ul class="docs">${l.map((x) => { const g = x.tekst.split(GAT).length - 1; return `<li><button type="button" data-doe="opendoc" data-id="${x.id}"><span>${esc(x.titel)}</span><small>${x.verstuurd ? `Verstuurd op ${datumNL(x.verstuurd)}` : datumNL(x.gewijzigd)}${x.verstuurd ? '' : g ? `, nog ${g} in te vullen` : ', compleet ingevuld'}${x.vast ? ', definitief' : ''}</small></button></li>`; }).join('')}</ul>`, gemaakt = d.documenten.filter((x) => !isBericht(x)), post = d.documenten.filter(isBericht);
+    return `${gemaakt.length ? `<section><h2>Gemaakt</h2>${rijen(gemaakt)}</section>` : ''}
     <section><h2>Nieuw document</h2><p class="stil">Het dossier vult alles in wat al bekend is. Wijzigt het dossier, dan wijzigt het document mee.</p>${mist > 1 ? `<div class="klaarzet"><p>Overeenkomst${minderjarig(d).length ? ', ouderschapsplan' : ''}, convenant en financieel overzicht in één keer.</p>${knop('Zet alles klaar', 'klaarzetten', { soort: 'hoofd' })}</div>` : ''}<div class="kiesdoc">${kan.map((s) => knop(docnaam(d, s), 'maakdoc', { data: { soort: s } })).join('')}${sj.map((s) => knop(s.naam || 'Eigen document', 'maakdoc', { data: { soort: `eigen-${s.id}` } })).join('')}</div>${sj.length ? '' : '<p class="stil eigen">Gebruik je vaste brieven of eigen modellen? Zet ze in <a href="#praktijk">Mijn praktijk</a>, dan staan ze hier in elk dossier.</p>'}
     ${env.ai ? `<form id="vrijdoc"><div class="veld"><label for="vrij">Iets anders nodig? Omschrijf het.</label><textarea id="vrij" rows="2" required placeholder="Bijvoorbeeld: een e-mail aan beiden met wat we vandaag hebben besproken"></textarea></div><button class="knop hoofd"${scherm.bezig ? ' disabled' : ''}>Laat de assistent schrijven</button></form>${wachten('vrij', 'De assistent schrijft het document.')}` : ''}${scherm.bezig?.sleutel !== 'stuk' && !scherm.stukFout ? fout() : ''}</section>
+    <section><h2>Berichten</h2><p class="stil">Vaste berichten aan beide partners. Je taken zetten ze vanzelf klaar. Je verstuurt ze zelf.</p>${post.length ? rijen(post) : ''}<details class="meer"><summary>Zelf een bericht klaarzetten</summary><div class="kiesdoc">${Object.entries(BERICHTEN).filter(([k]) => !['verzet', 'afzegging'].includes(k) && (k !== 'uitnodiging' || komende(d).length) && (!STUKKENMAIL[k] || STUKKENMAIL[k](d).length)).map(([k, b]) => knop(b.naam, 'maakdoc', { data: { soort: k } })).join('')}</div></details></section>
     ${env.ai ? `<section><h2>Stuk van een ander controleren</h2><p class="stil">Bijvoorbeeld een convenant van de andere adviseur. De assistent legt het naast dit dossier. Het stuk zelf wordt niet bewaard.</p>
       <div class="veld"><label for="bestand">Kies een pdf, Word- of tekstbestand</label><input type="file" id="bestand" accept=".pdf,.docx,.txt,.md"></div>
       <div class="veld"><label for="stuktekst">Of plak de tekst</label><textarea id="stuktekst" rows="5">${esc(st.tekst)}</textarea></div>
@@ -177,21 +198,37 @@ const SCHERM = {
 };
 
 const markeer = (t) => esc(t).replace(/€ (?=\d)/g, '€\u00a0').replace(/\[NOG INVULLEN[^\]]*\]/g, (m) => `<mark>${m}</mark>`);
-const papier = (t, vast) => t.split('\n').filter((r) => r.trim()).map((r) => { const [k, x] = r.startsWith('## ') ? ['h2', r.slice(3)] : r.startsWith('# ') ? ['h1', r.slice(2)] : r.startsWith('- ') ? ['li', r.slice(2)] : ['p', r]; return `<div class="r-${k}" data-k="${k}" ${vast ? '' : `contenteditable="true" role="textbox" aria-multiline="true" aria-label="${{ h1: 'Titel', h2: 'Kop', li: 'Opsomming', p: 'Alinea' }[k]}"`}>${markeer(x)}</div>`; }).join('');
-const vanPapier = () => [...document.querySelectorAll('#papier > [data-k]')].map((el) => { const voor = { h1: '# ', h2: '## ', li: '- ', p: '' }[el.dataset.k]; const r = el.innerText.split('\n').map((x) => x.replace(/\u00a0/g, ' ').trimEnd()).filter((x) => x.trim()); return r.length ? (el.dataset.k === 'h2' ? '\n' : '') + voor + r.join(el.dataset.k === 'li' ? '\n- ' : '\n') : null; }).filter((x) => x !== null).join('\n');
+// data-w onthoudt een witregel ervoor, zodat die na het typen niet uit de mail verdwijnt.
+const papier = (t, vast) => t.split('\n').map((r, i, l) => [r, i > 0 && !l[i - 1].trim()]).filter(([r]) => r.trim()).map(([r, wit]) => { const [k, x] = r.startsWith('## ') ? ['h2', r.slice(3)] : r.startsWith('# ') ? ['h1', r.slice(2)] : r.startsWith('- ') ? ['li', r.slice(2)] : ['p', r]; return `<div class="r-${k}" data-k="${k}"${wit ? ' data-w' : ''} ${vast ? '' : `contenteditable="true" role="textbox" aria-multiline="true" aria-label="${{ h1: 'Titel', h2: 'Kop', li: 'Opsomming', p: 'Alinea' }[k]}"`}>${markeer(x)}</div>`; }).join('');
+const vanPapier = () => [...document.querySelectorAll('#papier > [data-k]')].map((el) => { const voor = { h1: '# ', h2: '## ', li: '- ', p: '' }[el.dataset.k]; const r = el.innerText.split('\n').map((x) => x.replace(/\u00a0/g, ' ').trimEnd()).filter((x) => x.trim()); return r.length ? (el.dataset.k === 'h2' || 'w' in el.dataset ? '\n' : '') + voor + r.join(el.dataset.k === 'li' ? '\n- ' : '\n') : null; }).filter((x) => x !== null).join('\n');
 
+function berichtBalk(doc) {
+  const url = maillink(d, doc), aan = adressen(d), mist = zonderMail(d);
+  return `<div class="docbalk">${doc.verstuurd ? '' : `<a class="knop hoofd" id="mailknop" href="${esc(url)}" target="_blank" rel="noopener"${url ? '' : ' hidden'}>Open in je mail</a>`}${knop('Kopieer tekst', 'kopieer')}${isVastBericht(doc.soort) || !env.download ? '' : knop('Opslaan als Word', 'word')}${zekerknop('Verwijderen', 'docweg', { id: doc.id })}</div>
+  <dl class="mailkop"><div><dt>Aan</dt><dd>${aan.map(esc).join(', ')}${mist.length ? `${aan.length ? ' ' : ''}<span class="mis">E-mail van ${esc(mist.join(' en '))} ontbreekt of klopt niet.</span> <a href="#${d.id}-gegevens">Aanvullen</a>` : ''}</dd></div><div><dt>Onderwerp</dt><dd id="onderwerpregel">${esc(alsMail(doc.tekst).onderwerp)}</dd></div>${bijlagenHtml(doc)}</dl>`;
+}
+function bijlagenHtml(doc) {
+  const l = (doc.bijlagen || []).map((id) => d.documenten.find((x) => x.id === id)).filter(Boolean); if (!l.length) return '';
+  return `<div><dt>${l.length > 1 ? 'Bijlagen' : 'Bijlage'}</dt><dd><ul class="bijlagen">${l.map((x) => { const g = x.tekst.split(GAT).length - 1; return `<li><button type="button" class="knop klein" data-doe="opendoc" data-id="${x.id}">${esc(x.titel)}</button>${env.download ? `<button type="button" class="knop tekst" data-doe="word" data-id="${x.id}" aria-label="${esc(x.titel)} opslaan als Word">Opslaan als Word</button>` : ''}${g ? `<small class="mis">Nog ${g} in te vullen</small>` : ''}${['opdrachtmail', 'tekenmail'].includes(doc.soort) && !x.vast && !doc.verstuurd ? `<small class="mis">Nog een concept</small>${g ? '' : knop('Definitief maken', 'docvast', { soort: 'tekst', data: { id: x.id } })}` : ''}</li>`; }).join('')}</ul></dd></div>`;
+}
+function verstuurVak(doc) {
+  if (doc.verstuurd) return `<p class="melding" role="status">Verstuurd op ${datumNL(doc.verstuurd)}.${scherm.zend?.id === doc.id ? ` ${esc(scherm.zend.gevolg)} ${knop('Ongedaan maken', 'zendterug', { soort: 'tekst' })}` : ''}</p>`;
+  const na = BERICHTEN[doc.soort]?.daarna;
+  return `<div class="klaarzet"><p>${['stukkenbrief', 'herinnering'].includes(doc.soort) ? 'Na versturen staan deze stukken op Gevraagd en krijg je vanzelf een herinnering.' : na ? `Na versturen komt deze taak klaar te staan: ${na[0].toLowerCase()}.` : 'Na versturen is de taak klaar.'}</p>${knop('Ik heb dit verstuurd', 'verstuurd')}</div>`;
+}
 function documentScherm(doc) {
+  const post = isBericht(doc), dicht = doc.vast || !!doc.verstuurd, van = post ? null : d.documenten.find((x) => x.id === scherm.vanbericht && x.bijlagen?.includes(doc.id));
   const oud = isVerouderd(d, doc), g = doc.tekst.split(GAT).length - 1;
-  return `<section class="doc"><p>${knop('‹ Alle documenten', 'sluitdoc', { soort: 'tekst' })}</p>
-  <div class="docbalk">${env.download ? knop('Opslaan als Word', 'word', { soort: 'hoofd' }) : ''}${knop('Kopieer tekst', 'kopieer')}${env.ai ? knop('Controleer', 'aidoc', { uit: !!scherm.bezig }) : ''}${doc.vast ? knop('Weer openzetten', 'docopen') : knop('Definitief maken', 'docvast')}${zekerknop('Verwijderen', 'docweg', { id: doc.id })}</div>
-  ${doc.soort === 'stukkenbrief' && !doc.verstuurd ? `<div class="klaarzet"><p>Na versturen staan deze stukken op Gevraagd en krijg je vanzelf een herinnering.</p>${knop('Ik heb deze brief verstuurd', 'verstuurd')}</div>` : doc.verstuurd ? `<p class="melding">Verstuurd op ${datumNL(doc.verstuurd)}. De herinnering staat bij je taken.</p>` : ''}
+  return `<section class="doc"><p>${van ? knop(`‹ Terug naar ${van.titel.toLowerCase()}`, 'opendoc', { soort: 'tekst', data: { id: van.id } }) : knop('‹ Alle documenten', 'sluitdoc', { soort: 'tekst' })}</p>
+  ${post ? berichtBalk(doc) : `<div class="docbalk">${env.download ? knop('Opslaan als Word', 'word', { soort: 'hoofd' }) : ''}${knop('Kopieer tekst', 'kopieer')}${env.ai ? knop('Controleer', 'aidoc', { uit: !!scherm.bezig }) : ''}${doc.vast ? knop('Weer openzetten', 'docopen') : knop('Definitief maken', 'docvast')}${zekerknop('Verwijderen', 'docweg', { id: doc.id })}</div>`}
+  ${post ? verstuurVak(doc) : ''}
   ${oud ? `<p class="melding">Het dossier is gewijzigd nadat dit document ${doc.vast ? 'definitief is gemaakt. Zet het weer open om het bij te werken.' : 'is gemaakt.'}${doc.vast ? '' : ` ${knop('Opnieuw opbouwen', 'herbouw', { soort: 'klein' })} Eigen aanpassingen in de tekst vervallen dan.`}</p>` : ''}
   ${scherm.terug?.id === doc.id ? `<p class="melding">De tekst is vervangen. ${knop('Vorige versie terugzetten', 'terugdoc', { soort: 'klein' })}</p>` : ''}
-  ${env.ai && !doc.vast ? `<form class="rij" id="pasaan"><div class="veld"><label for="wens">Laat de assistent iets aanpassen</label><input id="wens" required autocomplete="off" placeholder="Bijvoorbeeld: maak artikel 2 eenvoudiger"></div><button class="knop"${scherm.bezig ? ' disabled' : ''}>Pas aan</button></form>${wachten('pasaan', 'De assistent past het document aan.')}` : ''}${wachten('check', 'De assistent controleert het document.')}${fout()}${scherm.klaar ? `<p class="melding" role="status">${esc(scherm.klaar)}</p>` : ''}
+  ${env.ai && !dicht ? `<form class="rij" id="pasaan"><div class="veld"><label for="wens">Laat de assistent iets aanpassen</label><input id="wens" required autocomplete="off" placeholder="Bijvoorbeeld: maak artikel 2 eenvoudiger"></div><button class="knop"${scherm.bezig ? ' disabled' : ''}>Pas aan</button></form>${wachten('pasaan', 'De assistent past het document aan.')}` : ''}${wachten('check', 'De assistent controleert het document.')}${fout()}${scherm.klaar ? `<p class="melding" role="status">${esc(scherm.klaar)}</p>` : ''}
   ${d.bevindingen.some((b) => b.stuk === doc.titel) ? `<ul class="punten">${d.bevindingen.filter((b) => b.stuk === doc.titel).map((b) => bevinding(b, true)).join('')}</ul>` : ''}
-  <p class="stil" id="gaten">${doc.vast ? 'Dit document is definitief. De tekst verandert niet meer.' : `Klik in de tekst om te wijzigen.${onaangeroerd(doc) ? ' Tot die tijd volgt dit document het dossier.' : ''}`} ${g ? `Nog ${g} ${g === 1 ? 'plek' : 'plekken'} in te vullen.` : 'Alles is ingevuld.'}</p>
-  <div id="papier">${papier(doc.tekst, doc.vast)}</div>
-  ${doc.vast ? '' : '<p class="stil">Dit is een concept. Lees het na voordat partijen tekenen.</p>'}</section>`;
+  <p class="stil" id="gaten">${doc.verstuurd ? 'Dit bericht is verstuurd. De tekst verandert niet meer.' : doc.vast ? 'Dit document is definitief. De tekst verandert niet meer.' : `Klik in de tekst om te wijzigen.${onaangeroerd(doc) ? ' Tot die tijd volgt deze tekst het dossier.' : ''}`} ${g ? `Nog ${g} ${g === 1 ? 'plek' : 'plekken'} in te vullen.` : 'Alles is ingevuld.'}</p>${post && !dicht && !praktijk.begeleider ? '<p class="melding">Vul je naam één keer in bij <a href="#praktijk">Mijn praktijk</a>. Dan staat hij onder elk bericht.</p>' : ''}
+  <div id="papier">${papier(doc.tekst, dicht)}</div>
+  ${dicht || post ? '' : '<p class="stil">Dit is een concept. Lees het na voordat partijen tekenen.</p>'}</section>`;
 }
 
 // ---------- dossier aanvullen uit een stuk ----------
@@ -206,18 +243,23 @@ function aanvulSectie() {
 
 // ---------- mijn praktijk ----------
 const velden = (doel) => `<details class="invulvelden"><summary>Gegevens uit het dossier invoegen</summary><p class="stil">Klik op een gegeven. Elk dossier vult het zelf in.</p><div class="toevoegen">${Object.entries(INVULVELDEN).map(([k, [n]]) => knop(n, 'invulveld', { soort: 'klein', data: { veld: k, voor: doel } })).join('')}</div></details>`;
-const voorproefTekst = () => { const v = scherm.vb ??= voorbeeld(), o = ONDERWERPEN.find((x) => x.id === scherm.ptekst); return o ? standaardtekst(v, o) : scherm.sjab !== null && praktijk.sjablonen[scherm.sjab] ? vul(v, praktijk.sjablonen[scherm.sjab].tekst) : ''; };
+const voorproefTekst = () => { const v = scherm.vb ??= voorbeeld(), o = ONDERWERPEN.find((x) => x.id === scherm.ptekst); return scherm.pbericht ? maakDocument(v, scherm.pbericht, { gesprek: v.gesprekken[0] }) : o ? standaardtekst(v, o) : scherm.sjab !== null && praktijk.sjablonen[scherm.sjab] ? vul(v, praktijk.sjablonen[scherm.sjab].tekst) : ''; };
 const voorproefHtml = () => markeer(voorproefTekst().replace(/^#+ /gm, '')) || '<span class="stil">Nog geen tekst.</span>';
 function praktijkVoorproef() { for (const el of document.querySelectorAll('.voorproef')) el.innerHTML = voorproefHtml(); }
 const voorproef = () => `<details><summary>Zo staat het in een dossier</summary><div class="voorproef">${voorproefHtml()}</div></details>`;
+function maaktOpties(nu) {
+  const o = (k, t) => `<option value="${esc(k)}"${k === nu ? ' selected' : ''}>${esc(t)}</option>`, eigen = praktijk.sjablonen.filter((s) => s.tekst.trim());
+  return `${o('', 'Alleen een taak')}${o('gesprek', 'Gesprek plannen')}<optgroup label="Bericht">${Object.entries(BERICHTEN).filter(([k]) => !['uitnodiging', 'verzet', 'afzegging', 'herinnering'].includes(k)).map(([k, b]) => o(k, b.naam)).join('')}</optgroup><optgroup label="Document">${Object.entries(SOORTEN_DOC).map(([k, n]) => o(k, n)).join('')}</optgroup>${eigen.length ? `<optgroup label="Eigen document">${eigen.map((s) => o(`eigen-${s.id}`, s.naam || 'Eigen document')).join('')}</optgroup>` : ''}`;
+}
 function praktijkScherm() {
   const P = praktijk;
   return `<div class="smal praktijk"><header class="kop"><h1>Mijn praktijk</h1></header><p class="stil">Eén keer instellen. Elk dossier en elk document gebruikt het.</p>${fout()}
   <section><h2>Gegevens en huisstijl</h2><div class="velden">${veld('Naam van je praktijk', 'praktijk.naam')}${veld('Jouw naam', 'praktijk.begeleider')}${veld('Adres', 'praktijk.adres', { plek: 'Straat 1, 1234 AB Plaats' })}${veld('Uurtarief', 'praktijk.uurtarief', { type: 'geld' })}${veld('Btw', 'praktijk.btw', { opties: { exclusief: 'Exclusief btw', inclusief: 'Inclusief btw' } })}${veld('Tekst onderaan elke pagina', 'praktijk.voettekst', { plek: 'Bijvoorbeeld: telefoon en website' })}</div>
     <div class="logo"><div>${P.logo ? `<img src="${esc(P.logo)}" alt="Je logo">` : '<span class="stil">Nog geen logo</span>'}</div><label class="knop klein bestandknop">${P.logo ? 'Ander logo' : 'Logo kiezen'}<input type="file" id="logo" class="sr" accept="image/png,image/jpeg,image/webp"></label>${P.logo ? knop('Verwijderen', 'logoweg', { soort: 'tekst' }) : ''}</div></section>
-  <section><h2>Vaste taken</h2><p class="stil">Bereikt een dossier een fase, dan staan deze taken vanzelf klaar met een datum.</p>${FASEN.map((n, f) => `<h3>${n}</h3><ul class="stappen">${P.werkwijze.map((s, i) => (Number(s.fase) !== f ? '' : `<li><input id="${vid(`praktijk.werkwijze.${i}.tekst`)}" data-pad="praktijk.werkwijze.${i}.tekst" value="${esc(s.tekst)}" aria-label="Taak bij ${n}" autocomplete="off"><label class="dagen">na <input type="number" min="0" max="3650" inputmode="numeric" data-pad="praktijk.werkwijze.${i}.dagen" value="${esc(s.dagen)}" aria-label="Aantal dagen"> dagen</label><select data-pad="praktijk.werkwijze.${i}.als" id="${vid(`praktijk.werkwijze.${i}.als`)}" aria-label="Wanneer geldt deze taak">${Object.entries({ '': 'Altijd', kinderen: 'Met kinderen', gehuwd: 'Bij huwelijk of partnerschap' }).map(([k, t]) => `<option value="${k}"${s.als === k ? ' selected' : ''}>${t}</option>`).join('')}</select><button type="button" class="kruis" data-doe="stapweg" data-id="${s.id}" aria-label="Taak verwijderen: ${esc(s.tekst)}">×</button></li>`)).join('')}</ul>${knop('Taak toevoegen', 'stapbij', { soort: 'tekst', data: { fase: f } })}`).join('')}<p>${knop('Standaardtaken terugzetten', 'werkterug', { soort: 'tekst' })}</p></section>
+  <section><h2>Vaste taken</h2><p class="stil">Bereikt een dossier een fase, dan staan deze taken vanzelf klaar met een datum. Kies per taak wat het platform alvast voor je maakt.</p>${FASEN.map((n, f) => `<h3>${n}</h3><ul class="stappen">${P.werkwijze.map((s, i) => (Number(s.fase) !== f ? '' : `<li><input id="${vid(`praktijk.werkwijze.${i}.tekst`)}" data-pad="praktijk.werkwijze.${i}.tekst" value="${esc(s.tekst)}" aria-label="Taak bij ${n}" autocomplete="off"><label class="dagen">na <input type="number" min="0" max="3650" inputmode="numeric" data-pad="praktijk.werkwijze.${i}.dagen" value="${esc(s.dagen)}" aria-label="Aantal dagen"> dagen</label><select class="maakt" data-pad="praktijk.werkwijze.${i}.maakt" id="${vid(`praktijk.werkwijze.${i}.maakt`)}" aria-label="Wat staat er dan klaar">${maaktOpties(s.maakt)}</select><select data-pad="praktijk.werkwijze.${i}.als" id="${vid(`praktijk.werkwijze.${i}.als`)}" aria-label="Wanneer geldt deze taak">${Object.entries({ '': 'Altijd', kinderen: 'Met kinderen', gehuwd: 'Bij huwelijk of partnerschap' }).map(([k, t]) => `<option value="${k}"${s.als === k ? ' selected' : ''}>${t}</option>`).join('')}</select><button type="button" class="kruis" data-doe="stapweg" data-id="${s.id}" aria-label="Taak verwijderen: ${esc(s.tekst)}">×</button></li>`)).join('')}</ul>${knop('Taak toevoegen', 'stapbij', { soort: 'tekst', data: { fase: f } })}`).join('')}<p>${knop('Standaardtaken terugzetten', 'werkterug', { soort: 'tekst' })}</p></section>
   <section><h2>Stukken</h2><div class="velden">${veld('Stukken die je altijd vraagt', 'praktijk.extraStukken', { type: 'tekst', hint: 'Eén per regel. Ze komen bij de lijst die het dossier zelf bepaalt.', klas: 'breed' })}${veld('Dagen om stukken aan te leveren', 'praktijk.stukkendagen', { type: 'number', hint: 'Daarna krijg je een taak om te herinneren.' })}</div></section>
   <section><h2>Standaardteksten</h2><p class="stil">Jouw formulering voor ouderschapsplan en convenant. ${eigenTeksten() ? '' : 'Nu gebruik je overal de modeltekst van het platform.'}</p><div class="onderwerpen">${ONDERWERPEN.map((o) => { const open = scherm.ptekst === o.id, eigen = !!P.teksten[o.id]?.trim() && P.teksten[o.id].trim() !== beginTekst(o), pad = `praktijk.teksten.${o.id}`; return `<article class="${open ? 'uit' : ''}"><h3><button type="button" id="pt-${o.id}" data-doe="ptekst" data-id="${o.id}" aria-expanded="${open}"><span>${esc(o.naam)}</span><em class="chip${eigen ? ' besproken' : ''}">${eigen ? 'Eigen tekst' : 'Modeltekst'}</em></button></h3>${open ? `<div class="binnen">${OPGEBOUWD.includes(o.id) ? '<p class="stil">{modeltekst} is de tekst die het platform uit de bedragen van het dossier opbouwt. Zet jouw vaste zinnen ervoor of erachter.</p>' : ''}<div class="veld"><label for="${vid(pad)}">Tekst</label><textarea id="${vid(pad)}" data-pad="${pad}" rows="7">${esc(P.teksten[o.id] ?? beginTekst(o))}</textarea></div>${velden(vid(pad))}${voorproef()}${eigen ? knop('Terug naar de modeltekst', 'pmodel', { soort: 'tekst', data: { id: o.id } }) : ''}</div>` : ''}</article>`; }).join('')}</div></section>
+  <section><h2>Berichten</h2><p class="stil">De mails die bij je taken klaarstaan. Pas ze één keer aan je eigen toon aan.</p><div class="onderwerpen">${Object.entries(BERICHTEN).map(([k, b]) => { const open = scherm.pbericht === k, eigen = berichttekst(k) !== b.tekst, pad = `praktijk.berichten.${k}`; return `<article class="${open ? 'uit' : ''}"><h3><button type="button" id="pb-${k}" data-doe="pbericht" data-id="${k}" aria-expanded="${open}"><span>${esc(b.naam)}</span><em class="chip${eigen ? ' besproken' : ''}">${eigen ? 'Eigen tekst' : 'Standaard'}</em></button></h3>${open ? `<div class="binnen"><div class="veld hoog"><label for="${vid(pad)}">Tekst</label><textarea id="${vid(pad)}" data-pad="${pad}" rows="10" aria-describedby="${vid(pad)}-h">${esc(P.berichten[k] ?? b.tekst)}</textarea><small id="${vid(pad)}-h">De regel met # is het onderwerp van de mail.</small></div>${velden(vid(pad))}${voorproef()}${eigen ? knop('Terug naar de standaard', 'pberichtterug', { soort: 'tekst', data: { id: k } }) : ''}</div>` : ''}</article>`; }).join('')}</div></section>
   <section><h2>Eigen documenten</h2><p class="stil">Vaste brieven, mails en modellen. Ze staan in elk dossier klaar en vullen zichzelf in.</p><div class="onderwerpen">${P.sjablonen.map((s, i) => { const open = scherm.sjab === i, pad = `praktijk.sjablonen.${i}.tekst`; return `<article><h3><button type="button" data-doe="sjab" data-i="${i}" id="sj-${s.id}" aria-expanded="${open}"><span>${esc(s.naam || 'Nieuw document')}</span></button></h3>${open ? `<div class="binnen">${veld('Naam', `praktijk.sjablonen.${i}.naam`, { plek: 'Bijvoorbeeld: Bevestiging eerste gesprek' })}${veld('Tekst', pad, { type: 'tekst', klas: 'hoog', hint: 'Begin een kop met ## en een opsomming met een streepje.' })}<label class="knop klein bestandknop">Tekst uit een Word-bestand halen<input type="file" id="sjabbestand" class="sr" accept=".docx,.txt,.md,.pdf"></label>${velden(vid(pad))}${voorproef()}${zekerknop('Verwijderen', 'sjabweg', { id: s.id })}</div>` : ''}</article>`; }).join('')}</div>${knop('Document toevoegen', 'sjabbij')}</section></div>`;
 }
 
@@ -299,15 +341,20 @@ async function logoVoorWord() {
   return { bytes, breed: v.getUint32(16), hoog: v.getUint32(20) };
 }
 // Een tekst die gelijk is aan het model hoeft niet als eigen tekst te worden bewaard.
-function ruimTeksten() { for (const o of ONDERWERPEN) if (o.id !== scherm.ptekst && praktijk.teksten[o.id] !== undefined && [beginTekst(o), ''].includes(praktijk.teksten[o.id].trim())) delete praktijk.teksten[o.id]; }
+function ruimTeksten() { for (const o of ONDERWERPEN) if (o.id !== scherm.ptekst && praktijk.teksten[o.id] !== undefined && [beginTekst(o), ''].includes(praktijk.teksten[o.id].trim())) delete praktijk.teksten[o.id]; for (const [k, b] of Object.entries(BERICHTEN)) if (k !== scherm.pbericht && praktijk.berichten[k] !== undefined && [b.tekst, ''].includes(praktijk.berichten[k].trim())) delete praktijk.berichten[k]; }
 
 // ---------- tekenen ----------
 function kader(inhoud) {
   const label = env.ai ? 'Proefversie. Werk alleen met verzonnen gegevens.' : 'Proefversie zonder assistent. Werk alleen met verzonnen gegevens.';
   return `<header class="top"><a class="merk" href="#dossiers">Scheidingsplatform</a><span id="status" role="status"></span><a class="instel" href="#praktijk"${scherm.praktijk ? ' aria-current="page"' : ''}>Mijn praktijk</a></header><p class="proef">${label}</p>${inhoud}`;
 }
+/** Velden die nog niet zijn opgeslagen blijven staan als het scherm opnieuw wordt getekend. */
+const LOS = ['t-tekst', 't-datum', 'g-datum', 'g-tijd', 'g-plaats', 'n-a', 'n-b'];
+const losSleutel = (id) => `${d?.id || ''}|${tab}|${id.startsWith('g-') ? scherm.plan : ''}`;
+let getekend = {};
 function teken() {
   const app = $('#app'), actief = document.activeElement?.id, y = scrollY;
+  const los = LOS.map((id) => [id, document.getElementById(id)]).filter(([id, el]) => el && el.value !== el.defaultValue && getekend[id] === losSleutel(id)).map(([id, el]) => [id, el.value]);
   if (d && automatiseer(d)) wijzig();
   if (scherm.praktijk) app.innerHTML = kader(`<main>${praktijkScherm()}</main>`);
   else if (!d) app.innerHTML = kader(`<main>${lijstScherm()}</main>`);
@@ -317,6 +364,8 @@ function teken() {
   }
   document.title = scherm.praktijk ? 'Mijn praktijk | Scheidingsplatform' : d ? `${dossiernaam(d)} | Scheidingsplatform` : 'Scheidingsplatform';
   const nu = $('nav [aria-current]'), balk = nu?.parentElement; if (balk && balk.scrollWidth > balk.clientWidth) balk.scrollLeft = nu.offsetLeft - 60;
+  for (const [id, w] of los) { const el = document.getElementById(id); if (el) el.value = w; }
+  getekend = Object.fromEntries(LOS.map((id) => [id, losSleutel(id)]));
   if (actief) document.getElementById(actief)?.focus({ preventScroll: true });
   scrollTo(0, y);
 }
@@ -329,7 +378,7 @@ function route() {
   scherm.praktijk = location.hash === '#praktijk';
   const m = location.hash.slice(1).match(/^(\w+)-(\w+)$/), x = m && dossiers.find((y) => y.id === m[1]);
   const nieuweTab = x && TABS[m[2]] ? m[2] : 'overzicht';
-  if (x !== d || nieuweTab !== tab) { scherm.fout = scherm.klaar = scherm.zeker = scherm.gevuld = null; scherm.invFout = false; scherm.doc = scherm.volgdoc || null; scherm.volgdoc = null; if (x !== d) { scherm.bezig?.ctl.abort(); scherm.bezig = null; stopPraat?.abort(); scherm.praat = false; scherm.praatFout = null; scherm.terug = null; scherm.voorstellen = null; scherm.inv = { naam: '', tekst: '' }; scherm.onderwerp = null; scherm.stuk = { naam: '', tekst: '' }; } }
+  if (x !== d || nieuweTab !== tab) { scherm.fout = scherm.klaar = scherm.zeker = scherm.gevuld = null; scherm.invFout = false; scherm.doc = scherm.volgdoc || null; scherm.zend = scherm.vanbericht = null; if (x !== d) scherm.plan = scherm.volgplan ?? null; scherm.volgplan = null; scherm.volgdoc = null; if (x !== d) { scherm.bezig?.ctl.abort(); scherm.bezig = null; stopPraat?.abort(); scherm.praat = false; scherm.praatFout = null; scherm.terug = null; scherm.voorstellen = null; scherm.inv = { naam: '', tekst: '' }; scherm.onderwerp = null; scherm.stuk = { naam: '', tekst: '' }; } }
   d = x || null; tab = nieuweTab; teken(); scrollTo(0, 0);
 }
 const ga = (h) => { if (location.hash === `#${h}`) teken(); else location.hash = h; };
@@ -345,18 +394,39 @@ const DOE = {
   vulalles: () => { scherm.gevuld = vulAfspraken(d); wijzig(); teken(); },
   vulterug: () => { for (const id of scherm.gevuld) if ((d.afspraken[id]?.status || 'open') === 'open') d.afspraken[id].tekst = ''; scherm.gevuld = null; wijzig(); teken(); },
   klaarzetten: () => { zetKlaar(d); wijzig(); teken(); },
-  docvast: () => { const x = huidigDoc(); x.vast = true; x.gewijzigd = vandaag(); scherm.terug = null; wijzig(); teken(); },
+  docvast: (b) => { const x = d.documenten.find((y) => y.id === b.dataset.id) || huidigDoc(); x.vast = true; x.gewijzigd = vandaag(); scherm.terug = null; wijzig(); teken(); },
   docopen: () => { huidigDoc().vast = false; wijzig(); teken(); },
-  verstuurd: () => { huidigDoc().verstuurd = vandaag(); stukkenVerstuurd(d); wijzig(); teken(); },
+  verstuurd: () => {
+    const x = huidigDoc(), voor = JSON.stringify({ taken: d.taken, stukken: d.stukken, automatisch: d.automatisch }), had = new Set(d.taken.map((t) => t.id));
+    verstuurd(d, x); automatiseer(d);
+    const nieuw = d.taken.filter((t) => !had.has(t.id) && !t.klaar);
+    scherm.zend = { id: x.id, voor, bijlagen: x.bijlagen || [], gevolg: nieuw.length ? `Nieuwe taak: ${nieuw.map((t) => `${t.tekst} (${datumNL(t.datum)})`).join(', ')}.` : 'De taak is afgevinkt.' };
+    wijzig(); teken(); scrollTo(0, 0);
+  },
+  zendterug: () => { const x = huidigDoc(); Object.assign(d, JSON.parse(scherm.zend.voor)); delete x.verstuurd; for (const y of d.documenten) if (scherm.zend.bijlagen.includes(y.id)) delete y.gestuurd; scherm.zend = null; wijzig(); teken(); },
+  pakop: (b) => {
+    const x = d || dossiers.find((y) => y.id === b.dataset.dossier), t = x.taken.find((y) => y.id === b.dataset.id);
+    if (maaktVan(t) === 'gesprek') { scherm[d === x ? 'plan' : 'volgplan'] = komende(x).length ? 'nieuw' : null; ga(`${x.id}-overzicht`); setTimeout(() => { const el = $('#g-datum'); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); }, 60); return; }
+    const doc = pakOp(x, t); if (!doc) return;
+    wijzig(x); scherm.volgdoc = doc.id; ga(`${x.id}-documenten`);
+  },
+  planbij: () => { scherm.plan = 'nieuw'; teken(); $('#g-datum').focus(); },
+  verzet: (b) => { scherm.plan = b.dataset.id; teken(); $('#g-datum').focus(); },
+  planweg: () => { scherm.plan = null; teken(); },
+  schrap: (b) => { schrapGesprek(d, b.dataset.id); wijzig(); teken(); },
+  async agenda(b) { try { await env.download('Gesprek.ics', new Blob([agendabestand(d, d.gesprekken.find((g) => g.id === b.dataset.id))], { type: 'text/calendar' })); } catch { toonStatus('Het agendabestand kan hier niet worden opgeslagen.', true); } },
+  gedaan: () => { scherm.gedaan = !scherm.gedaan; },
+  pbericht: (b) => { scherm.pbericht = scherm.pbericht === b.dataset.id ? null : b.dataset.id; scherm.ptekst = scherm.sjab = null; ruimTeksten(); teken(); },
+  pberichtterug: (b) => { delete praktijk.berichten[b.dataset.id]; scherm.pbericht = null; wijzig(praktijk); teken(); },
   neemover: () => { const { lijst, naam } = scherm.voorstellen, n = lijst.filter((v) => v.aan).length; neemOver(d, lijst, naam); scherm.voorstellen = null; scherm.inv = { naam: '', tekst: '' }; scherm.aangevuld = n; wijzig(); teken(); scherm.aangevuld = 0; },
   gooiweg: () => { scherm.voorstellen = null; teken(); },
-  ptekst: (b) => { scherm.ptekst = scherm.ptekst === b.dataset.id ? null : b.dataset.id; ruimTeksten(); teken(); },
+  ptekst: (b) => { scherm.ptekst = scherm.ptekst === b.dataset.id ? null : b.dataset.id; scherm.pbericht = scherm.sjab = null; ruimTeksten(); teken(); },
   pmodel: (b) => { delete praktijk.teksten[b.dataset.id]; scherm.ptekst = null; wijzig(praktijk); teken(); },
   invulveld: (b) => { const el = document.getElementById(b.dataset.voor), p = scherm.plek?.id === el.id ? scherm.plek : { van: el.value.length, tot: el.value.length }; el.focus(); el.setRangeText(`{${b.dataset.veld}}`, p.van, p.tot, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); scherm.plek = { id: el.id, van: el.selectionStart, tot: el.selectionStart }; },
-  sjabbij: () => { praktijk.sjablonen.push({ id: nieuwId(), naam: '', tekst: '' }); scherm.sjab = praktijk.sjablonen.length - 1; wijzig(praktijk); teken(); $(`#v-praktijk-sjablonen-${scherm.sjab}-naam`).focus(); },
-  sjab: (b) => { scherm.sjab = scherm.sjab === Number(b.dataset.i) ? null : Number(b.dataset.i); teken(); },
+  sjabbij: () => { praktijk.sjablonen.push({ id: nieuwId(), naam: '', tekst: '' }); scherm.sjab = praktijk.sjablonen.length - 1; scherm.pbericht = scherm.ptekst = null; wijzig(praktijk); teken(); $(`#v-praktijk-sjablonen-${scherm.sjab}-naam`).focus(); },
+  sjab: (b) => { scherm.sjab = scherm.sjab === Number(b.dataset.i) ? null : Number(b.dataset.i); scherm.pbericht = scherm.ptekst = null; ruimTeksten(); teken(); },
   sjabweg: (b) => { praktijk.sjablonen = praktijk.sjablonen.filter((s) => s.id !== b.dataset.id); scherm.sjab = null; wijzig(praktijk); teken(); },
-  stapbij: (b) => { praktijk.werkwijze.push({ id: nieuwId(), fase: Number(b.dataset.fase), tekst: '', dagen: 7, als: '' }); wijzig(praktijk); teken(); $(`#v-praktijk-werkwijze-${praktijk.werkwijze.length - 1}-tekst`).focus(); },
+  stapbij: (b) => { praktijk.werkwijze.push({ id: nieuwId(), fase: Number(b.dataset.fase), tekst: '', dagen: 7, als: '', maakt: '' }); wijzig(praktijk); teken(); $(`#v-praktijk-werkwijze-${praktijk.werkwijze.length - 1}-tekst`).focus(); },
   stapweg: (b) => { praktijk.werkwijze = praktijk.werkwijze.filter((s) => s.id !== b.dataset.id); wijzig(praktijk); teken(); },
   werkterug: () => { praktijk.werkwijze = nieuwePraktijk().werkwijze; wijzig(praktijk); teken(); },
   logoweg: () => { praktijk.logo = ''; wijzig(praktijk); teken(); },
@@ -377,14 +447,14 @@ const DOE = {
     try { if (x.voorbeeld) await env.bewaar({ ...voorbeeld(), verwijderd: true }); else await env.verwijder(x.id); } catch (e) { return toonStatus(e.message || 'Verwijderen is niet gelukt.', true); }
     dossiers = dossiers.filter((y) => y !== x); location.hash = 'dossiers';
   },
-  maakdoc: (b) => { const x = nieuwDocument(d, b.dataset.soort); wijzig(); scherm.fout = scherm.klaar = null; if (tab === 'documenten') { scherm.doc = x.id; teken(); scrollTo(0, 0); } else { scherm.volgdoc = x.id; ga(`${d.id}-documenten`); } },
-  opendoc: (b) => { scherm.doc = b.dataset.id; scherm.klaar = scherm.fout = null; teken(); scrollTo(0, 0); },
+  maakdoc: (b) => { const s = b.dataset.soort, x = (isVastBericht(s) && d.documenten.find((y) => y.soort === s && !y.verstuurd && onaangeroerd(y))) || nieuwDocument(d, s, { gesprek: s === 'uitnodiging' ? komende(d)[0] : ['verslag', 'verslagmail'].includes(s) ? laatsteGesprek(d) : undefined }); werkBijlagenBij(d, x); wijzig(); scherm.fout = scherm.klaar = null; if (tab === 'documenten') { scherm.doc = x.id; teken(); scrollTo(0, 0); } else { scherm.volgdoc = x.id; ga(`${d.id}-documenten`); } },
+  opendoc: (b) => { const was = huidigDoc(); if (was && isBericht(was)) scherm.vanbericht = was.id; else if (!was) scherm.vanbericht = null; scherm.doc = b.dataset.id; const nu = huidigDoc(), voor = String(nu.bijlagen); if (String(werkBijlagenBij(d, nu).bijlagen) !== voor) wijzig(); scherm.klaar = scherm.fout = null; teken(); scrollTo(0, 0); },
   sluitdoc: () => { scherm.doc = null; scherm.klaar = scherm.fout = null; teken(); },
   docweg: (b) => { d.documenten = d.documenten.filter((x) => x.id !== b.dataset.id); scherm.doc = null; wijzig(); teken(); },
-  herbouw: () => { const x = huidigDoc(); scherm.terug = { id: x.id, tekst: x.tekst, bron: x.bron, eigen: true }; x.tekst = maakDocument(d, x.soort); x.bron = afdruk(d, x.soort); x.eigen = false; x.gewijzigd = vandaag(); wijzig(); teken(); },
+  herbouw: () => { const x = huidigDoc(); scherm.terug = { id: x.id, tekst: x.tekst, bron: x.bron, eigen: true }; const g = d.gesprekken.find((y) => y.id === x.gesprek); x.tekst = maakDocument(d, x.soort, { gesprek: g }); x.bron = afdruk(d, x.soort, g); x.eigen = false; x.gewijzigd = vandaag(); wijzig(); teken(); },
   terugdoc: () => { const x = huidigDoc(); x.tekst = scherm.terug.tekst; x.bron = scherm.terug.bron; x.eigen = true; scherm.terug = null; wijzig(); teken(); },
-  async word() { const x = huidigDoc(); try { await env.download(`${x.titel}${x.vast ? '' : ' concept'}.docx`, naarWord(x.tekst, { naam: praktijk.naam, voettekst: praktijk.voettekst, concept: !x.vast, logo: await logoVoorWord() })); } catch (e) { scherm.fout = e.message; teken(); } },
-  async kopieer(b) { try { await navigator.clipboard.writeText(huidigDoc().tekst.replace(/^#+ /gm, '')); b.textContent = 'Gekopieerd'; } catch { b.textContent = 'Kopiëren lukt hier niet'; } },
+  async word(b) { const x = d.documenten.find((y) => y.id === b.dataset.id) || huidigDoc(); try { await env.download(`${x.titel}${x.vast ? '' : ' concept'}.docx`, naarWord(x.tekst, { naam: praktijk.naam, voettekst: praktijk.voettekst, concept: !x.vast, logo: await logoVoorWord() })); } catch (e) { scherm.fout = e.message; teken(); } },
+  async kopieer(b) { try { await navigator.clipboard.writeText(isBericht(huidigDoc()) ? alsMail(huidigDoc().tekst).tekst : huidigDoc().tekst.replace(/^#+ /gm, '')); b.textContent = 'Gekopieerd'; } catch { b.textContent = 'Kopiëren lukt hier niet'; } },
   aicheck: () => aiCheck('check'),
   aidoc: () => { const x = huidigDoc(); aiCheck('check', x.tekst, x.titel); },
   aistuk: () => { if (scherm.stuk.tekst.trim().length < 20) { scherm.fout = 'Kies eerst een bestand of plak de tekst.'; scherm.stukFout = true; return teken(); } aiCheck('stuk', scherm.stuk.tekst, scherm.stuk.naam || 'Geplakte tekst'); },
@@ -400,7 +470,7 @@ document.addEventListener('input', (e) => {
   if (el.id === 'zoek') { scherm.zoek = el.value; const z = el.value.toLowerCase(); $('#dossierlijst').innerHTML = dossierRijen(dossiers.filter((x) => dossiernaam(x).toLowerCase().includes(z))); return; }
   if (el.id === 'invtekst') { scherm.inv = { naam: scherm.inv.naam, tekst: el.value }; return; }
   if (el.id === 'stuktekst') { scherm.stuk = { naam: 'Geplakte tekst', tekst: el.value }; return; }
-  if (el.closest('#papier')) { const x = huidigDoc(); x.tekst = vanPapier(); x.eigen = true; x.gewijzigd = vandaag(); const g = x.tekst.split(GAT).length - 1; $('#gaten').textContent = g ? `Nog ${g} in te vullen.` : 'Alles is ingevuld.'; return wijzig(); }
+  if (el.closest('#papier')) { const x = huidigDoc(); x.tekst = vanPapier(); x.eigen = true; x.gewijzigd = vandaag(); const g = x.tekst.split(GAT).length - 1; $('#gaten').textContent = g ? `Nog ${g} in te vullen.` : 'Alles is ingevuld.'; if (isBericht(x)) { const u = maillink(d, x), k = $('#mailknop'); k.href = u; k.hidden = !u; $('#onderwerpregel').textContent = alsMail(x.tekst).onderwerp; } return wijzig(); }
   const p = el.dataset.pad; if (!p || el.tagName === 'SELECT') return;
   if (el.type === 'checkbox') zet(p, el.checked);
   else if ('geld' in el.dataset) { const w = leesGeld(el.value); if (w === null) return; el.removeAttribute('aria-invalid'); $(`#${el.id}-f`)?.remove(); zet(p, w); } else zet(p, el.value);
@@ -419,6 +489,7 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (!p) return;
+  if (p.startsWith('praktijk.sjablonen.')) for (const s of document.querySelectorAll('select.maakt')) s.innerHTML = maaktOpties(lees(s.dataset.pad));
   if (el.tagName === 'SELECT') { zet(p, el.value); teken(); } else if ('geld' in el.dataset) {
     const w = leesGeld(el.value);
     if (w === null) { el.setAttribute('aria-invalid', 'true'); if (!$(`#${el.id}-f`)) el.closest('.veld').insertAdjacentHTML('beforeend', `<small class="mis" id="${el.id}-f" role="alert">Vul een bedrag in, zoals 1.250 of 1250,50. Dit bedrag is nog niet opgeslagen.</small>`); } else el.value = toonGeld(w);
@@ -431,7 +502,8 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const w = (s) => $(s).value.trim();
   if (e.target.id === 'nieuw') { const x = nieuwDossier(w('#n-a'), w('#n-b')); dossiers.push(x); wijzig(x); location.hash = `${x.id}-gegevens`; }
-  if (e.target.id === 'taak') { d.taken.push({ id: nieuwId(), tekst: w('#t-tekst'), datum: $('#t-datum').value, klaar: false }); wijzig(); $('#t-tekst').value = ''; teken(); $('#t-tekst').focus(); }
+  if (e.target.id === 'plangesprek') { planGesprek(d, { datum: $('#g-datum').value, tijd: $('#g-tijd').value, plaats: w('#g-plaats') }, scherm.plan); e.target.reset(); scherm.plan = null; wijzig(); teken(); }
+  if (e.target.id === 'taak') { d.taken.push({ id: nieuwId(), tekst: w('#t-tekst'), datum: $('#t-datum').value, klaar: false }); wijzig(); e.target.reset(); teken(); $('#t-tekst').focus(); }
   if (e.target.id === 'vraag' && !scherm.praatBezig && w('#vraagtekst')) stelVraag(w('#vraagtekst'));
   if (e.target.id === 'vrijdoc') { const wens = w('#vrij'); metAi('vrij', async (a, dos, signal) => { const t = a.terug(await env.vraag([{ role: 'user', content: a.weg(opdracht.document(dos, wens)) }], { signal })).replace(/\s*\[\[\w+\]\]/g, '').replace(/\*\*/g, '').trim(); const x = { id: nieuwId(), soort: 'vrij', titel: (t.match(/^# (.+)/m)?.[1] || wens).slice(0, 80), tekst: t, bron: '', gewijzigd: vandaag() }; dos.documenten.push(x); wijzig(dos); if (d === dos && tab === 'documenten') scherm.doc = x.id; }); }
   if (e.target.id === 'pasaan') { const x = huidigDoc(), wens = w('#wens'); metAi('pasaan', async (a, dos, signal) => { const voor = x.tekst; const t = a.terug(await env.vraag([{ role: 'user', content: a.weg(opdracht.herschrijf(dos, voor, wens)) }], { signal })).replace(/<\/?stuk>/g, '').replace(/\*\*/g, '').trim(); if (x.tekst !== voor) throw new Fout('Je hebt de tekst intussen zelf gewijzigd. De aanpassing is niet doorgevoerd.'); scherm.terug = { id: x.id, tekst: voor, bron: x.bron }; x.tekst = t; x.eigen = true; x.gewijzigd = vandaag(); wijzig(dos); }); }

@@ -21,8 +21,10 @@ Een heel makkelijk en intuïtief programma, afgestemd op scheidingsprofessionals
 
 ## Nog open
 
+De eigenaar wil nu eerst automatisering van het proces. Inhoud (alimentatienormen 2027, tienjaarsregel, modelteksten) wacht tot daarom wordt gevraagd.
+
 - Beveiligde versie met inloggen, versleutelde opslag en logboek. Nodig voor echte dossiers en voor een cliëntportaal. Hierover is nog niet besloten.
 - Antwoorden van de assistent zijn alleen met nagebootste antwoorden getest.
 - Modelteksten juridisch laten controleren. Alimentatienormen 2027 toevoegen in `js/reken.js`.
 - Uitzoeken of de tienjaarsregel voor partneralimentatie (geboren op of voor 1 januari 1970) nog geldt voor verzoeken vanaf 2027.
-- Ontbreekt nog ten opzichte van de markt: digitaal ondertekenen, uren en facturen, agenda, koppeling met Split-Online of INA, voorwaarden in eigen sjablonen.
+- Ontbreekt nog ten opzichte van de markt: digitaal ondertekenen, uren en facturen, koppeling met een agenda (een los agendabestand kan wel), koppeling met Split-Online of INA, voorwaarden in eigen sjablonen.

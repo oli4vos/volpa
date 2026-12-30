@@ -55,7 +55,7 @@ test('de begintekst van elk onderwerp levert in een dossier hetzelfde op als het
   for (const o of ONDERWERPEN) { zetPraktijk({ ...nieuwePraktijk(), teksten: { [o.id]: beginTekst(o) } }); assert.equal(standaardtekst(d, o), o.model(d), o.id); }
 });
 test('werkvoorraad toont alleen wat nu speelt, oudste eerst', () => {
-  const d = voorbeeld(); d.taken = [{ id: 'a', tekst: 'later', datum: plusDagen(vandaag(), 20) }, { id: 'b', tekst: 'nu', datum: vandaag() }, { id: 'c', tekst: 'laat', datum: plusDagen(vandaag(), -3) }, { id: 'e', tekst: 'klaar', datum: vandaag(), klaar: true }];
+  const d = voorbeeld(); d.gesprekken = []; d.taken = [{ id: 'a', tekst: 'later', datum: plusDagen(vandaag(), 20) }, { id: 'b', tekst: 'nu', datum: vandaag() }, { id: 'c', tekst: 'laat', datum: plusDagen(vandaag(), -3) }, { id: 'e', tekst: 'klaar', datum: vandaag(), klaar: true }];
   assert.deepEqual(werkvoorraad([d]).map((x) => x.tekst), ['laat', 'nu']);
 });
 test('voorstellen: alleen geldig en nieuw, overschrijven en verzonnen citaat staan uit', () => {

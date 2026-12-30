@@ -1,7 +1,8 @@
 // Documenten opbouwen uit het dossier. Opmaak: '# titel', '## kop', '- opsomming', verder alinea's.
-import { datumNL, euro, vandaag, verdeling, plusDagen } from './reken.js';
-import { praktijk, vul, standaardtekst, termijnStukken } from './praktijk.js';
-import { relevante, nodigeStukken, minderjarig, volledig, voornaam, gehuwd, VORMEN, FASEN, SOORTEN, berekenKinderen, berekenDuur, fase } from './model.js';
+import { datumNL, euro, vandaag, verdeling } from './reken.js';
+import { praktijk, vul, standaardtekst } from './praktijk.js';
+import { BERICHTEN, isVastBericht, maakBericht } from './berichten.js';
+import { relevante, laatsteGesprek, gesprekstekst, minderjarig, volledig, voornaam, gehuwd, VORMEN, FASEN, SOORTEN, berekenKinderen, berekenDuur, fase } from './model.js';
 
 export const GAT = '[NOG INVULLEN';
 const gat = (t) => `${GAT}: ${t}]`;
@@ -11,10 +12,9 @@ export const SOORTEN_DOC = {
   convenant: 'Echtscheidingsconvenant',
   overzicht: 'Financieel overzicht',
   verslag: 'Gespreksverslag',
-  stukkenbrief: 'Verzoek om ontbrekende stukken',
 };
 const sjabloon = (soort) => (soort.startsWith('eigen-') ? praktijk.sjablonen.find((s) => `eigen-${s.id}` === soort) : null);
-export const docnaam = (d, soort) => (sjabloon(soort) ? sjabloon(soort).naam || 'Eigen document' : soort === 'convenant' && !gehuwd(d) ? 'Convenant beëindiging samenleving' : soort === 'convenant' && d.relatie.vorm === 'gp' ? 'Convenant beëindiging partnerschap' : SOORTEN_DOC[soort] || 'Document');
+export const docnaam = (d, soort) => (sjabloon(soort) ? sjabloon(soort).naam || 'Eigen document' : soort === 'convenant' && !gehuwd(d) ? 'Convenant beëindiging samenleving' : soort === 'convenant' && d.relatie.vorm === 'gp' ? 'Convenant beëindiging partnerschap' : SOORTEN_DOC[soort] || BERICHTEN[soort]?.naam || 'Document');
 
 const partijblok = (d) => [0, 1].map((i) => { const p = d.partijen[i]; return `- ${volledig(d, i)}, geboren op ${datumNL(p.geboren) || gat('geboortedatum')} te ${p.geboorteplaats || gat('geboorteplaats')}, wonende te ${p.adres || gat('adres')}, hierna: ${voornaam(d, i)}`; }).join('\n');
 const tekening = (d) => `## Ondertekening\nAldus overeengekomen en ondertekend:\n\n${voornaam(d, 0)}: ______________________ Plaats en datum: ______________________\n\n${voornaam(d, 1)}: ______________________ Plaats en datum: ______________________`;
@@ -103,12 +103,12 @@ ${minderjarig(d).length ? `\n## Kosten van de kinderen\n${ka ? `Eigen aandeel va
 De alimentatieberekening is een indicatie op basis van opgegeven netto inkomens.`;
   },
 
-  verslag: (d) => {
+  verslag: (d, vast, g = laatsteGesprek(d)) => {
     const lijst = (s) => relevante(d).filter((o) => (d.afspraken[o.id]?.status || 'open') === s);
     return `# Gespreksverslag
 
 Dossier: ${volledig(d, 0)} en ${volledig(d, 1)}
-Datum gesprek: ${gat('datum')}
+Datum gesprek: ${g ? gesprekstekst(g) : gat('datum')}
 Aanwezig: ${gat('aanwezigen')}
 
 ## Waar staan we
@@ -124,24 +124,10 @@ ${lijst('besproken').map((o) => `- ${o.naam}${d.afspraken[o.id].tekst ? `: ${d.a
 ${lijst('open').map((o) => `- ${o.naam}`).join('\n') || 'Geen.'}
 
 ## Actiepunten
-${d.taken.filter((t) => !t.klaar).map((t) => `- ${t.tekst}${t.datum ? ` (voor ${datumNL(t.datum)})` : ''}`).join('\n') || 'Geen.'}`;
+${gat('wie doet wat, en voor wanneer')}`;
   },
-
-  stukkenbrief: (d) => `# Welke stukken hebben we nog nodig
-
-Beste ${voornaam(d, 0)} en ${voornaam(d, 1)},
-
-Voor een volledig dossier ontbreken nog de volgende stukken:
-${nodigeStukken(d).filter((s) => s.status !== 'binnen').map((s) => `- ${s.naam}`).join('\n') || '- Geen, alles is binnen.'}
-
-Willen jullie deze uiterlijk op ${datumNL(plusDagen(vandaag(), termijnStukken()))} aanleveren? Lukt iets niet, of weten jullie niet waar je het vindt, laat het dan weten.
-
-Met vriendelijke groet,
-
-${praktijk.begeleider || gat('naam')}${praktijk.naam ? `
-${praktijk.naam}` : ''}`,
 };
-export const maakDocument = (d, soort, { vast = false } = {}) => { const s = sjabloon(soort); return (s ? vul(d, s.tekst, { vast }) : MAAK[soort] ? MAAK[soort](d, vast) : '').replace(/\n{3,}/g, '\n\n'); };
+export const maakDocument = (d, soort, { vast = false, gesprek } = {}) => { const s = sjabloon(soort); return (s ? vul(d, s.tekst, { vast, gesprek }) : isVastBericht(soort) ? maakBericht(d, soort, { gesprek, naam: docnaam, vast }) : MAAK[soort] ? MAAK[soort](d, vast, gesprek) : '').replace(/\n{3,}/g, '\n\n'); };
 
 // ---- Word-bestand, zonder externe bibliotheek ----
 const esc = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

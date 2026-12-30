@@ -68,7 +68,7 @@ export function controleer(d) {
   if (mist.length) meld(fase(d) >= 3 ? 'fout' : 'letop', `${mist.length} ${mist.length === 1 ? 'stuk ontbreekt' : 'stukken ontbreken'}`, mist.map((s) => s.naam).join(', ') + '.', 'stukken');
 
   for (const doc of d.documenten) {
-    if (doc.tekst.includes(GAT)) meld('letop', `${doc.titel} heeft nog open plekken`, `${doc.tekst.split(GAT).length - 1} keer staat er nog iets in te vullen.`, 'documenten');
+    if (doc.tekst.includes(GAT) && !doc.verstuurd) meld('letop', `${doc.titel} heeft nog open plekken`, `${doc.tekst.split(GAT).length - 1} keer staat er nog iets in te vullen.`, 'documenten');
     if (doc.bron && isVerouderd(d, doc)) meld('letop', `${doc.titel} loopt achter op het dossier`, 'Er zijn gegevens of afspraken gewijzigd nadat dit document is gemaakt.', 'documenten');
   }
   for (const t of termijnen(d)) if (t.dagen < 60) meld(t.dagen < 14 ? 'fout' : 'letop', t.dagen < 0 ? `Termijn verstreken: ${t.naam.toLowerCase()}` : `${t.naam} binnen ${t.dagen} dagen`, `Uiterste datum: ${datumNL(t.datum)}.`, 'gegevens', t.bron);
@@ -77,7 +77,11 @@ export function controleer(d) {
 }
 
 /** Heeft het dossier nu andere inhoud dan toen dit document werd gemaakt? */
-export function isVerouderd(d, doc) { if (!doc.bron) return false; const nu = maakDocument(d, doc.soort, { vast: true }); return !!nu && doc.bron !== vingerafdruk(nu) && doc.bron !== vingerafdruk(maakDocument(d, doc.soort)); }
+export function isVerouderd(d, doc) {
+  if (!doc.bron || doc.verstuurd) return false;
+  const gesprek = d.gesprekken.find((g) => g.id === doc.gesprek), nu = maakDocument(d, doc.soort, { vast: true, gesprek });
+  return !!nu && doc.bron !== vingerafdruk(nu) && doc.bron !== vingerafdruk(maakDocument(d, doc.soort, { gesprek }));
+}
 export function vingerafdruk(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
 
 /** Wettelijke termijnen die uit de ingevulde datums volgen. */

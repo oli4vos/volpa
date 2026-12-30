@@ -1,5 +1,5 @@
 // Vorm van een dossier, onderwerpen, stukken en voorbeelddossier.
-import { euro, datumNL, leeftijd, kinderalimentatie, verdeling, duurPartneralimentatie, vandaag } from './reken.js';
+import { euro, datumNL, leeftijd, kinderalimentatie, verdeling, duurPartneralimentatie, vandaag, plusDagen } from './reken.js';
 import { extraStukken } from './praktijk.js';
 
 export const nieuwId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('') + Date.now().toString(36);
@@ -21,7 +21,7 @@ export function nieuwDossier(naamA = '', naamB = '') {
     id: nieuwId(), aangemaakt: nu, gewijzigd: nu,
     partijen: [{ ...partij(), naam: naamA }, { ...partij(), naam: naamB }],
     relatie: { vorm: 'gemeenschap', datum: '', plaats: '', peildatum: '', verzoek: '', beschikking: '', inschrijving: '' },
-    kinderen: [], vermogen: [],
+    kinderen: [], vermogen: [], gesprekken: [],
     kosten: { nbgi: '', betaler: '', zorgdagen: '2', bedrag: '' },
     partner: { betaler: '', bedrag: '', eind: '', nietWijziging: false },
     afspraken: {}, stukken: {}, eigenStukken: [], automatisch: {}, taken: [], uurtarief: '', documenten: [], bevindingen: [], vragen: [],
@@ -43,6 +43,20 @@ export const dossiernaam = (d) => `${volledig(d, 0)} en ${volledig(d, 1)}`;
 export const minderjarig = (d) => d.kinderen.filter((k) => { const l = leeftijd(k.geboren); return l === null || l < 18; });
 export const gehuwd = (d) => d.relatie.vorm !== 'samen';
 export const heeftWoning = (d) => d.vermogen.some((v) => v.soort === 'woning');
+
+/** Gesprekken op volgorde: wat nog komt (vandaag telt mee) en wat is geweest. */
+const opDatum = (l) => [...l].sort((a, b) => (a.datum + a.tijd).localeCompare(b.datum + b.tijd));
+export const komende = (d) => opDatum(d.gesprekken.filter((g) => g.datum >= vandaag()));
+export const laatsteGesprek = (d) => opDatum(d.gesprekken.filter((g) => g.datum <= vandaag())).pop();
+const DAGEN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+export const gesprekstekst = (g) => `${DAGEN[new Date(`${g.datum}T00:00Z`).getUTCDay()]} ${datumNL(g.datum)} om ${g.tijd.replace(':', '.')} uur`;
+/** Agenda uit de stand van het dossier. Notities en taken blijven buiten beeld: dit gaat naar beide partners. */
+export function agendapunten(d, gesprek) {
+  const st = (o) => d.afspraken[o.id]?.status || 'open', o = relevante(d), eerste = !d.gesprekken.some((g) => gesprek && g.id !== gesprek.id && g.datum < gesprek.datum);
+  if (eerste && fase(d) <= 1) return ['Kennismaken en verwachtingen', 'Werkwijze, planning en kosten', 'Welke gegevens en stukken nodig zijn'];
+  const l = [...o.filter((x) => st(x) === 'besproken').map((x) => `${x.naam}: afronden`), ...o.filter((x) => st(x) === 'open').map((x) => x.naam)].slice(0, 5);
+  return [...(l.length ? l : ['De concepten doornemen']), 'Volgende stappen'];
+}
 
 const jaarNu = () => Number(vandaag().slice(0, 4));
 export function berekenKinderen(d) {
@@ -152,6 +166,7 @@ export function voorbeeld() {
       woning: { status: 'besproken', tekst: 'De woning aan de Lindelaan 14 wordt toegedeeld aan Marieke tegen een waarde van € 465.000. Marieke neemt de hypotheekschuld over.', notitie: 'Hypotheekadviseur rekent nog.' },
     },
     stukken: { akte: { status: 'binnen' }, taxatie: { status: 'binnen' }, loon1: { status: 'binnen' }, hypotheek: { status: 'gevraagd' } },
+    gesprekken: [{ id: 'g1', datum: plusDagen(vandaag(), 6), tijd: '10:00', plaats: 'Kantoor Arnhem' }],
     taken: [{ id: 't1', tekst: 'Hypotheekadviseur bellen over haalbaarheid overname', datum: vandaag(), klaar: false }, { id: 't2', tekst: 'Pensioenoverzichten opvragen bij beiden', datum: '', klaar: false }],
   });
 }
